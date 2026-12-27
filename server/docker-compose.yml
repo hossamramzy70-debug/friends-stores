@@ -1,0 +1,50 @@
+# Friends stores — قسم لوحده: بيجيب الموقع من GitHub كل 5 دقايق، وبيعرضه ومعاه لوحة الإدارة على /admin.
+# الأسعار والصور اللي من اللوحة محفوظة في volume اسمه admin، وما بتتمسحش مع التحديثات.
+services:
+  sync:
+    image: alpine/git:latest
+    restart: unless-stopped
+    mem_limit: 128m
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if [ ! -d /srv/site/.git ]; then
+          git clone -q --depth 1 --branch main https://github.com/hossamramzy70-debug/friends-stores.git /srv/site
+        fi
+        while true; do
+          git -C /srv/site fetch -q --depth 1 origin main && git -C /srv/site reset -q --hard origin/main
+          sleep 300
+        done
+    volumes:
+      - site:/srv/site
+  web:
+    image: node:22-alpine
+    restart: unless-stopped
+    mem_limit: 384m
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      - sync
+    init: true
+    environment:
+      NODE_ENV: production
+      SITE: /srv/site/docs
+      DATA: /home/node/data
+      PORT: "8080"
+    command: ["sh", "-c", "until [ -f /srv/site/server/server.mjs ]; do sleep 2; done; exec node /srv/site/server/server.mjs"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+    ports:
+      - "172.17.0.1:8301:8080"
+    volumes:
+      - site:/srv/site:ro
+      - admin:/home/node
+volumes:
+  site:
+  admin:
