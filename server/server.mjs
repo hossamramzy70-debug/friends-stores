@@ -21,6 +21,10 @@ function writeAtomic(f, text) {
   fs.renameSync(t, f);
 }
 
+/* ---- التثبيت على الموبايل: المتجر والإدارة تطبيقين منفصلين ---- */
+const HEAD = (m, icon, name) => `<link rel="manifest" href="/${m}.webmanifest"><link rel="apple-touch-icon" href="/${icon}-180.png"><meta name="apple-mobile-web-app-title" content="${name}"><meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0b2b25"><script src="/pwa.js" defer></script>`;
+const SHOP_HEAD = HEAD('store', 'app', 'Friends'), ADMIN_HEAD = HEAD('admin', 'app-admin', 'إدارة Friends');
+
 /* ---- الكتالوج: دمج GitHub مع تعديلات الإدارة ---- */
 const RE = /(<script type="application\/json" id="data">)([\s\S]*?)(<\/script>)/;
 let saved = readJson(F('state.json')); // {n, base, data}
@@ -55,7 +59,7 @@ function build() {
   const html = fs.readFileSync(f, 'utf8'), x = RE.exec(html);
   if (!x) throw new Error('index.html has no data block');
   const now = JSON.parse(x[2]), data = mergeAll(now);
-  const out = html.slice(0, x.index) + x[1] + JSON.stringify(data).replace(/</g, '\\u003c') + x[3] + html.slice(x.index + x[0].length);
+  const out = html.slice(0, x.index).replace('</head>', () => SHOP_HEAD + '</head>') + x[1] + JSON.stringify(data).replace(/</g, '\\u003c') + x[3] + html.slice(x.index + x[0].length);
   return cache = { key: m, now, data, html: out, etag: '"' + crypto.createHash('sha256').update(out).digest('hex').slice(0, 24) + '"' };
 }
 
@@ -130,7 +134,7 @@ function body(q, max) {
 const jbody = async (q, max) => { try { return JSON.parse((await body(q, max)).toString('utf8')); } catch (e) { if (e instanceof Bad) throw e; throw new Bad('بيانات مش مفهومة'); } };
 const send = (res, code, type, data, h = {}) => { res.writeHead(code, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(data), ...h }); res.end(res.req.method === 'HEAD' ? undefined : data); };
 const json = (res, code, o) => send(res, code, 'application/json; charset=utf-8', JSON.stringify(o), { 'Cache-Control': 'no-store' });
-const TYPES = { '.html': 'text/html; charset=utf-8', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml', '.js': 'text/javascript; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8' };
 const kind = b => b.length > 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' ? 'image/webp' : b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'image/jpeg' : b.length > 8 && b.readUInt32BE(0) === 0x89504e47 ? 'image/png' : null;
 const NOFRAME = { 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "frame-ancestors 'none'", 'X-Robots-Tag': 'noindex' };
 
@@ -141,7 +145,7 @@ const j=await r.json().catch(()=>({}));if(r.status===401){alert('الدخول ا
 const api={user:{canEdit:async()=>true},artifact:{publish:async(h,d)=>{const j=await post('/api/publish',JSON.stringify(d),'application/json');if(j.changed)setTimeout(()=>location.reload(),900)}},assets:{upload:b=>{if(!b.type.startsWith('image/'))throw{message:'الصور بس اللي بتترفع هنا'};return post('/api/image',b,b.type)}}};
 window.claude={use:async k=>api[k]??null}}
 </script>`;
-const LOGIN = setup => `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>إدارة Friends stores</title><link rel="icon" href="/icon.svg"><style>:root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:20px;background:light-dark(#fcfaf5,#0a1d18);color:light-dark(#18342e,#f2eee2);font:17px/1.7 Tahoma,Arial,sans-serif}form{width:min(400px,100%);display:grid;gap:16px;background:light-dark(#fff,#122c25);border:1px solid light-dark(#e3dccd,#2b4a3f);border-radius:16px;padding:24px}img{width:64px}h1{font-size:23px;margin:0}p{margin:0}label{display:grid;gap:6px;font-weight:600}input{font:inherit;min-height:48px;width:100%;padding:8px 12px;border-radius:10px;border:1.5px solid light-dark(#cdd8ce,#3f6153);background:light-dark(#fff,#0e2720);color:inherit;direction:ltr;text-align:left}button{font:600 17px Tahoma,Arial;min-height:50px;border:0;border-radius:10px;background:#a92f3a;color:#fff}button:disabled{opacity:.6}#e{color:light-dark(#a92f3a,#ff9aa2);font-weight:600}small{font-weight:400}</style></head><body><form id="f"><img src="/icon.svg" alt=""><h1>${setup ? 'أول دخول: اختار كلمة السر' : 'إدارة Friends stores'}</h1>${setup ? '<label>كود التفعيل<input name="code" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>' : '<input type="text" name="username" value="admin" autocomplete="username" hidden>'}<label>${setup ? 'كلمة سر جديدة <small>10 حروف أو أكتر</small>' : 'كلمة السر'}<input type="password" name="pw" required ${setup ? 'minlength="10" autocomplete="new-password"' : 'autocomplete="current-password"'}></label>${setup ? '<label>اكتبها تاني<input type="password" name="pw2" required autocomplete="new-password"></label>' : ''}<p id="e" role="alert"></p><button>${setup ? 'احفظ وادخل' : 'ادخل'}</button></form><script>
+const LOGIN = setup => `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>إدارة Friends stores</title><link rel="icon" href="/icon.svg">${ADMIN_HEAD}<style>:root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:20px;background:light-dark(#fcfaf5,#0a1d18);color:light-dark(#18342e,#f2eee2);font:17px/1.7 Tahoma,Arial,sans-serif}form{width:min(400px,100%);display:grid;gap:16px;background:light-dark(#fff,#122c25);border:1px solid light-dark(#e3dccd,#2b4a3f);border-radius:16px;padding:24px}img{width:64px}h1{font-size:23px;margin:0}p{margin:0}label{display:grid;gap:6px;font-weight:600}input{font:inherit;min-height:48px;width:100%;padding:8px 12px;border-radius:10px;border:1.5px solid light-dark(#cdd8ce,#3f6153);background:light-dark(#fff,#0e2720);color:inherit;direction:ltr;text-align:left}button{font:600 17px Tahoma,Arial;min-height:50px;border:0;border-radius:10px;background:#a92f3a;color:#fff}button:disabled{opacity:.6}#e{color:light-dark(#a92f3a,#ff9aa2);font-weight:600}small{font-weight:400}</style></head><body><form id="f"><img src="/icon.svg" alt=""><h1>${setup ? 'أول دخول: اختار كلمة السر' : 'إدارة Friends stores'}</h1>${setup ? '<label>كود التفعيل<input name="code" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>' : '<input type="text" name="username" value="admin" autocomplete="username" hidden>'}<label>${setup ? 'كلمة سر جديدة <small>10 حروف أو أكتر</small>' : 'كلمة السر'}<input type="password" name="pw" required ${setup ? 'minlength="10" autocomplete="new-password"' : 'autocomplete="current-password"'}></label>${setup ? '<label>اكتبها تاني<input type="password" name="pw2" required autocomplete="new-password"></label>' : ''}<p id="e" role="alert"></p><button>${setup ? 'احفظ وادخل' : 'ادخل'}</button></form><script>
 f.onsubmit=async v=>{v.preventDefault();const d=Object.fromEntries(new FormData(f)),b=f.querySelector('button');e.textContent='';if('pw2'in d&&d.pw!==d.pw2)return e.textContent='كلمتين السر مش زي بعض.';b.disabled=true;try{const r=await fetch('/api/${setup ? 'setup' : 'login'}',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}),j=await r.json();if(r.ok)return location.reload();e.textContent=j.error}catch{e.textContent='النت مش واصل. جرّب تاني.'}b.disabled=false}
 </script></body></html>`;
 
@@ -206,7 +210,7 @@ const server = http.createServer(async (q, res) => {
     if (p === '/admin/') { res.writeHead(302, { Location: '/admin' }); return res.end(); }
     if (p === '/admin') {
       const setup = !!setupCode();
-      return send(res, 200, TYPES['.html'], !setup && authed(q) ? site().html.replace('</head>', () => SHIM + '</head>') : LOGIN(setup), NOFRAME);
+      return send(res, 200, TYPES['.html'], !setup && authed(q) ? site().html.replace(SHOP_HEAD, () => ADMIN_HEAD + SHIM) : LOGIN(setup), NOFRAME);
     }
     if (p === '/healthz') { site(); return send(res, 200, 'text/plain', 'ok'); }
     const m = /^\/_blob\/([a-f0-9]{32})$/.exec(p);

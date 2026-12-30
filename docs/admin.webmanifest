@@ -1,0 +1,33 @@
+{
+ "id": "/admin",
+ "name": "إدارة Friends stores",
+ "short_name": "إدارة Friends",
+ "description": "أسعار ومنتجات المحل.",
+ "start_url": "/admin",
+ "scope": "/admin",
+ "icons": [
+  {
+   "src": "/app-admin-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "/app-admin-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "/app-admin-mask.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ],
+ "lang": "ar",
+ "dir": "rtl",
+ "display": "standalone",
+ "background_color": "#fcfaf5",
+ "theme_color": "#0b2b25"
+}
