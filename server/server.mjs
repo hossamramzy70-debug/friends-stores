@@ -23,6 +23,10 @@ function writeAtomic(f, text) {
 
 /* ---- التثبيت على الموبايل: المتجر والإدارة تطبيقين منفصلين ---- */
 const HEAD = (m, icon, name) => `<link rel="manifest" href="/${m}.webmanifest"><link rel="apple-touch-icon" href="/${icon}-180.png"><meta name="apple-mobile-web-app-title" content="${name}"><meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0b2b25"><script src="/pwa.js" defer></script>`;
+const ORIGIN = process.env.ORIGIN || 'https://friends.edunilia.tech';
+const h_ = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const OG = (u, img, w, h) => `<link rel="canonical" href="${ORIGIN}${u}"><meta property="og:url" content="${ORIGIN}${u}"><meta property="og:site_name" content="Friends stores"><meta property="og:locale" content="ar_EG"><meta property="og:image" content="${ORIGIN}${h_(img)}">${w ? `<meta property="og:image:width" content="${w}"><meta property="og:image:height" content="${h}">` : ''}<meta name="twitter:card" content="summary_large_image">`;
+const SHOP_OG = OG('/', '/share.jpg', 1200, 630);
 const SHOP_HEAD = HEAD('store', 'app', 'Friends'), ADMIN_HEAD = HEAD('admin', 'app-admin', 'إدارة Friends');
 
 /* ---- الكتالوج: دمج GitHub مع تعديلات الإدارة ---- */
@@ -59,8 +63,55 @@ function build() {
   const html = fs.readFileSync(f, 'utf8'), x = RE.exec(html);
   if (!x) throw new Error('index.html has no data block');
   const now = JSON.parse(x[2]), data = mergeAll(now);
-  const out = html.slice(0, x.index).replace('</head>', () => SHOP_HEAD + '</head>') + x[1] + JSON.stringify(data).replace(/</g, '\\u003c') + x[3] + html.slice(x.index + x[0].length);
+  const out = html.slice(0, x.index).replace('</head>', () => SHOP_OG + SHOP_HEAD + '</head>') + x[1] + JSON.stringify(data).replace(/</g, '\\u003c') + x[3] + html.slice(x.index + x[0].length);
   return cache = { key: m, now, data, html: out, etag: '"' + crypto.createHash('sha256').update(out).digest('hex').slice(0, 24) + '"' };
+}
+
+/* ---- رابط لكل منتج: /p/FR-0001 ---- */
+function productPage(code) {
+  const { data, html } = site(), p = data.products.find(x => x.on && x.code === code.toUpperCase());
+  if (!p) return null;
+  const u = '/p/' + p.code, own = 'img/og/' + path.basename(p.img, path.extname(p.img)) + '.jpg';
+  const jpg = p.img.startsWith('img/') && fs.existsSync(path.join(SITE, own)), img = jpg ? '/' + own : '/' + p.img.replace(/^\//, '');
+  const d = (p.desc ? p.desc + ' ' : '') + (p.price == null ? 'اسأل عن السعر' : p.price + ' جنيه') + '، والطلب على واتساب.', t = `${p.name} | Friends stores`;
+  const ld = { '@context': 'https://schema.org', '@type': 'Product', name: p.name, sku: p.code, category: p.cat, description: p.desc || p.name, image: ORIGIN + img, ...(p.price == null ? {} : { offers: { '@type': 'Offer', price: p.price, priceCurrency: 'EGP', url: ORIGIN + u } }) };
+  const i = html.indexOf('</head>');
+  let head = html.slice(0, i);
+  for (const [re, v] of [[/<title>[^<]*<\/title>/, `<base href="/"><script>history.replaceState(null,'','/#/p/${p.code}')</script><title>${h_(t)}</title>`], [/(<meta name="description" content=")[^"]*/, '$1'], [/(<meta property="og:title" content=")[^"]*/, '$1'], [/(<meta property="og:description" content=")[^"]*/, '$1']]) {
+    const val = v === '$1' ? (re.source.includes('title') ? t : d) : null;
+    head = head.replace(re, (m, a) => val === null ? v : a + h_(val));
+  }
+  return head.replace(SHOP_OG, () => OG(u, img, jpg ? 600 : 0, 600) + `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>`) + html.slice(i);
+}
+const sitemap = () => `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${['/', ...site().data.products.filter(p => p.on && p.code).map(p => '/p/' + p.code)].map(u => `<url><loc>${ORIGIN}${u}</loc></url>`).join('\n')}\n</urlset>\n`;
+
+/* ---- الزوار: أعداد بس، من غير أسماء ولا أرقام ولا IP ---- */
+const statFile = F('stats.json'), KEEP = 400;
+let stats; try { stats = readJson(statFile); } catch (e) { console.error('stats unreadable, starting fresh:', e.message); fs.renameSync(statFile, statFile + '.bad'); }
+stats ||= { since: null, days: {} }; let statTimer = null, hits = { t: 0, n: 0 };
+const dayOf = t => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(t);
+const saveStats = () => { clearTimeout(statTimer); statTimer = null; try { writeAtomic(statFile, JSON.stringify(stats)); } catch (e) { console.error('stats not saved:', e.message); } };
+const COUNTRY = new Map();
+for (let a = 65; a < 91; a++) for (let b = 65; b < 91; b++) { const r = String.fromCharCode(a, b); try { if (Intl.getCanonicalLocales('und-' + r)[0] !== 'und-' + r || /^(SU|YU|DD|CS|TP|ZR|BU|NT|FX|AN|EU|EZ|UN|QO|XA|XB)$/.test(r)) continue; const l = new Intl.Locale('und-' + r); for (const z of l.getTimeZones?.() || l.timeZones || []) if (!COUNTRY.has(z)) COUNTRY.set(z, r); } catch {} }
+const country = tz => { if (typeof tz !== 'string' || tz.length > 40) return '?'; if (COUNTRY.has(tz)) return COUNTRY.get(tz); try { return COUNTRY.get(new Intl.DateTimeFormat('en', { timeZone: tz }).resolvedOptions().timeZone) || '?'; } catch { return '?'; } };
+function hit(q, d) {
+  const now = Date.now(); if (now - hits.t > 6e4) hits = { t: now, n: 0 };
+  if (++hits.n > 1500 || !d || !/^[a-z0-9]{12}$/.test(d.v) || /bot|crawl|spider|preview|headless|facebookexternal|whatsapp\//i.test(q.headers['user-agent'] || '') || authed(q)) return;
+  const k = dayOf(now), t = stats.days[k] ||= { n: 0, pv: 0, cart: 0, send: 0, p: {}, c: {}, ids: [] };
+  stats.since ||= k;
+  if (!t.ids.includes(d.v)) { if (t.ids.length >= 5000) return; t.ids.push(d.v); t.n++; const c = country(d.tz); t.c[c] = (t.c[c] || 0) + 1; }
+  if (d.t === 'view') t.pv++; else if (d.t === 'send') t.send++; else if (d.t === 'cart') t.cart++;
+  else if (d.t === 'product' && site().data.products.some(p => p.code === d.p)) t.p[d.p] = (t.p[d.p] || 0) + 1;
+  // المعرّف العشوائي بيتمسح بعد 30 يوم، وبيفضل العدد بس
+  const days = Object.keys(stats.days).sort(), old = dayOf(now - 30 * 864e5);
+  for (const x of days) if (x <= old && stats.days[x].ids.length) stats.days[x].ids = [];
+  for (const x of days.slice(0, -KEEP)) delete stats.days[x];
+  statTimer ||= setTimeout(saveStats, 15000);
+}
+function report() {
+  const now = Date.now(), last = n => Array.from({ length: n }, (_, i) => dayOf(now - (n - 1 - i) * 864e5)), D = stats.days;
+  const sum = n => { const ids = new Set(), r = { visitors: 0, pv: 0, cart: 0, send: 0, p: {}, c: {} }; for (const k of last(n)) { const t = D[k]; if (!t) continue; t.ids.forEach(x => ids.add(x)); for (const f of ['pv', 'cart', 'send']) r[f] += t[f]; for (const f of ['p', 'c']) for (const x in t[f]) r[f][x] = (r[f][x] || 0) + t[f][x]; } r.visitors = ids.size; return r; };
+  return { since: stats.since, today: sum(1), week: sum(7), month: sum(30), days: last(14).map(k => ({ d: k, n: D[k]?.n || 0, pv: D[k]?.pv || 0, send: D[k]?.send || 0 })) };
 }
 
 class Bad extends Error { constructor(msg, code = 400) { super(msg); this.code = code; } }
@@ -142,7 +193,7 @@ const SHIM = `<style>[data-tab=orders]{display:none!important}</style><script>
 if(!location.hash)history.replaceState(null,'','#manage');
 {const post=async(u,b,t)=>{let r;try{r=await fetch(u,{method:'POST',body:b,headers:{'Content-Type':t}})}catch{throw{message:'النت مش واصل. جرّب تاني.'}}
 const j=await r.json().catch(()=>({}));if(r.status===401){alert('الدخول انتهى. تعديلاتك محفوظة على الموبايل، ادخل تاني وانشرها.');location.href='/admin';}if(!r.ok)throw{code:r.status===409?'conflict':'x',message:j.error};return j};
-const api={user:{canEdit:async()=>true},artifact:{publish:async(h,d)=>{const j=await post('/api/publish',JSON.stringify(d),'application/json');if(j.changed)setTimeout(()=>location.reload(),900)}},assets:{upload:b=>{if(!b.type.startsWith('image/'))throw{message:'الصور بس اللي بتترفع هنا'};return post('/api/image',b,b.type)}}};
+const api={stats:{get:()=>post('/api/stats','{}','application/json')},user:{canEdit:async()=>true},artifact:{publish:async(h,d)=>{const j=await post('/api/publish',JSON.stringify(d),'application/json');if(j.changed)setTimeout(()=>location.reload(),900)}},assets:{upload:b=>{if(!b.type.startsWith('image/'))throw{message:'الصور بس اللي بتترفع هنا'};return post('/api/image',b,b.type)}}};
 window.claude={use:async k=>api[k]??null}}
 </script>`;
 const LOGIN = setup => `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>إدارة Friends stores</title><link rel="icon" href="/icon.svg">${ADMIN_HEAD}<style>:root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:20px;background:light-dark(#fcfaf5,#0a1d18);color:light-dark(#18342e,#f2eee2);font:17px/1.7 Tahoma,Arial,sans-serif}form{width:min(400px,100%);display:grid;gap:16px;background:light-dark(#fff,#122c25);border:1px solid light-dark(#e3dccd,#2b4a3f);border-radius:16px;padding:24px}img{width:64px}h1{font-size:23px;margin:0}p{margin:0}label{display:grid;gap:6px;font-weight:600}input{font:inherit;min-height:48px;width:100%;padding:8px 12px;border-radius:10px;border:1.5px solid light-dark(#cdd8ce,#3f6153);background:light-dark(#fff,#0e2720);color:inherit;direction:ltr;text-align:left}button{font:600 17px Tahoma,Arial;min-height:50px;border:0;border-radius:10px;background:#a92f3a;color:#fff}button:disabled{opacity:.6}#e{color:light-dark(#a92f3a,#ff9aa2);font-weight:600}small{font-weight:400}</style></head><body><form id="f"><img src="/icon.svg" alt=""><h1>${setup ? 'أول دخول: اختار كلمة السر' : 'إدارة Friends stores'}</h1>${setup ? '<label>كود التفعيل<input name="code" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>' : '<input type="text" name="username" value="admin" autocomplete="username" hidden>'}<label>${setup ? 'كلمة سر جديدة <small>10 حروف أو أكتر</small>' : 'كلمة السر'}<input type="password" name="pw" required ${setup ? 'minlength="10" autocomplete="new-password"' : 'autocomplete="current-password"'}></label>${setup ? '<label>اكتبها تاني<input type="password" name="pw2" required autocomplete="new-password"></label>' : ''}<p id="e" role="alert"></p><button>${setup ? 'احفظ وادخل' : 'ادخل'}</button></form><script>
@@ -175,7 +226,9 @@ async function api(q, res, p) {
     } finally { busy--; }
     fails.delete(ip(q)); open(res); return json(res, 200, { ok: true });
   }
+  if (p === '/api/hit') { hit(q, await jbody(q, 500)); res.writeHead(204, { 'Cache-Control': 'no-store' }); return res.end(); }
   if (!auth() || !authed(q)) throw new Bad('ادخل الأول', 401);
+  if (p === '/api/stats') return json(res, 200, report());
   if (p === '/api/publish') {
     const d = await jbody(q, 4e6), { now, data } = site();
     if (d.rev !== data.rev + 1) throw new Bad('الصفحة اتغيرت من مكان تاني', 409);
@@ -207,10 +260,14 @@ const server = http.createServer(async (q, res) => {
       if (q.headers['if-none-match'] === s.etag) { res.writeHead(304, h); return res.end(); }
       return send(res, 200, TYPES['.html'], s.html, h);
     }
+    const pm = /^\/p\/(FR-\d{4,6})\/?$/i.exec(p);
+    if (pm) { const x = productPage(pm[1]); if (x) return send(res, 200, TYPES['.html'], x, { 'Cache-Control': 'no-cache' }); res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' }); return res.end(); }
+    if (p === '/sitemap.xml') return send(res, 200, TYPES['.xml'], sitemap(), { 'Cache-Control': 'public, max-age=3600' });
+    if (p === '/robots.txt') return send(res, 200, TYPES['.txt'], `User-agent: *\nDisallow: /admin\nDisallow: /api/\nSitemap: ${ORIGIN}/sitemap.xml\n`, { 'Cache-Control': 'public, max-age=3600' });
     if (p === '/admin/') { res.writeHead(302, { Location: '/admin' }); return res.end(); }
     if (p === '/admin') {
       const setup = !!setupCode();
-      return send(res, 200, TYPES['.html'], !setup && authed(q) ? site().html.replace(SHOP_HEAD, () => ADMIN_HEAD + SHIM) : LOGIN(setup), NOFRAME);
+      return send(res, 200, TYPES['.html'], !setup && authed(q) ? site().html.replace(SHOP_OG + SHOP_HEAD, () => ADMIN_HEAD + SHIM) : LOGIN(setup), NOFRAME);
     }
     if (p === '/healthz') { site(); return send(res, 200, 'text/plain', 'ok'); }
     const m = /^\/_blob\/([a-f0-9]{32})$/.exec(p);
@@ -231,4 +288,4 @@ const server = http.createServer(async (q, res) => {
 server.requestTimeout = 60000; server.headersTimeout = 15000;
 site(); setupCode();
 server.listen(PORT, () => console.log('friends-stores listening on ' + PORT));
-for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref(); });
+for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { if (statTimer) saveStats(); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref(); });
