@@ -14,7 +14,7 @@
   function show(force) {
     if (!force && (bar || Date.now() < later)) return;
     close();
-    bar = el('div', 'position:fixed;z-index:60;' + (admin ? 'inset:12px 12px auto 12px;' : 'inset:auto 12px calc(12px + env(safe-area-inset-bottom)) 12px;') + 'max-width:460px;margin-inline:auto;display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:12px;border-radius:14px;background:#0b2b25;color:#f2eee2;box-shadow:0 8px 28px #0006;font:15px/1.6 "IBM Plex Sans Arabic",Tahoma,Arial,sans-serif');
+    bar = el('div', 'position:fixed;z-index:60;' + (admin ? 'inset:12px 12px auto 12px;' : 'inset:auto 12px calc(12px + var(--nav, env(safe-area-inset-bottom))) 12px;') + 'max-width:460px;margin-inline:auto;display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:12px;border-radius:14px;background:#0b2b25;color:#f2eee2;box-shadow:0 8px 28px #0006;font:15px/1.6 "IBM Plex Sans Arabic",Tahoma,Arial,sans-serif');
     bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', 'تثبيت التطبيق');
     const i = el('img', 'width:44px;height:44px;border-radius:10px;flex:none'); i.src = admin ? '/app-admin-192.png' : '/app-192.png'; i.alt = '';
     const t = el('b', 'flex:1 1 120px;font-weight:600', admin ? 'ثبّت تطبيق الإدارة على موبايلك' : 'ثبّت تطبيق Friends على موبايلك');
